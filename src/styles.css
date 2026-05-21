@@ -387,6 +387,49 @@ button.blue:hover { background: #1d4ed8; }
   font-size: 13px;
   padding: 4px 0;
 }
+
+.template-picker { display: flex; flex-direction: column; gap: 6px; }
+.template-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.tool-chip {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+.tool-chip:hover { border-color: var(--accent); }
+.tool-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+.tool-chip:disabled { opacity: 0.5; cursor: not-allowed; }
+.template-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.template-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 4px;
+}
+.template-list li:hover { background: var(--panel-2); }
+.template-list .link { align-self: flex-start; font-size: 13px; }
+.template-preview {
+  font-family: "SF Mono", Menlo, monospace;
+  font-size: 11px;
+  color: var(--muted);
+  background: none;
+  padding-left: 16px;
+}
 .policies li.hidden-policy { opacity: 0.55; }
 .hidden-tag {
   display: inline-block;

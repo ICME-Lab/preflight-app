@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, listenSse, newStreamId } from "../tauri";
 import type { SseEvent } from "../types";
 import { extractPolicyId, usePolicyRulesCache } from "../hooks/usePolicyRulesCache";
+import { TOOL_TEMPLATES } from "../templates";
 
 interface Props {
   onClose: () => void;
@@ -21,9 +22,15 @@ export default function CreatePolicyModal({ onClose, onCreated }: Props) {
   const [progress, setProgress] = useState<ProgressLine[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [selectedTool, setSelectedTool] = useState<string>(TOOL_TEMPLATES[0]?.tool ?? "");
   const { save: cacheRules } = usePolicyRulesCache();
   const unlistenRef = useRef<(() => void) | null>(null);
   const closeTimer = useRef<number | null>(null);
+
+  const activeGroup = useMemo(
+    () => TOOL_TEMPLATES.find((g) => g.tool === selectedTool) ?? TOOL_TEMPLATES[0],
+    [selectedTool],
+  );
 
   const updateRule = (i: number, value: string) => {
     setRules((prev) => prev.map((r, idx) => (idx === i ? value : r)));
@@ -31,6 +38,12 @@ export default function CreatePolicyModal({ onClose, onCreated }: Props) {
   const addRule = () => setRules((prev) => [...prev, ""]);
   const removeRule = (i: number) => {
     setRules((prev) => (prev.length === 1 ? prev : prev.filter((_, idx) => idx !== i)));
+  };
+  const insertTemplate = (text: string) => {
+    setRules((prev) => {
+      if (prev.length === 1 && prev[0].trim() === "") return [text];
+      return [...prev, text];
+    });
   };
 
   const composedText = rules
@@ -127,6 +140,46 @@ export default function CreatePolicyModal({ onClose, onCreated }: Props) {
 3. If more than 3 transfers have occurred within the last 60 seconds, then the transfer is not permitted.`}</pre>
           </details>
         </div>
+
+        {!done && activeGroup && (
+          <div className="card" style={{ marginBottom: 8 }}>
+            <div className="card-title">Start from a template</div>
+            <div className="template-picker">
+              <div className="template-tools">
+                {TOOL_TEMPLATES.map((g) => (
+                  <button
+                    key={g.tool}
+                    className={`tool-chip${g.tool === selectedTool ? " active" : ""}`}
+                    onClick={() => setSelectedTool(g.tool)}
+                    disabled={submitting}
+                    type="button"
+                  >
+                    {g.tool}
+                  </button>
+                ))}
+              </div>
+              <div className="muted small" style={{ margin: "4px 0 6px" }}>
+                {activeGroup.description}
+              </div>
+              <ul className="template-list">
+                {activeGroup.templates.map((t, i) => (
+                  <li key={i}>
+                    <button
+                      className="link"
+                      onClick={() => insertTemplate(t.text)}
+                      disabled={submitting}
+                      type="button"
+                      title={t.text}
+                    >
+                      + {t.label}
+                    </button>
+                    <code className="template-preview">{t.text}</code>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
 
         <div className="rules-input">
           {rules.map((r, i) => (
