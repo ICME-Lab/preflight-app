@@ -13,3 +13,9 @@ src-tauri/gen/
 
 # OS
 .DS_Store
+
+# Signing certificates / private keys - never commit
+*.p12
+*.cer
+*.pem
+*.key
