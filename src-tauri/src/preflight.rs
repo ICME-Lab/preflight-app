@@ -102,6 +102,12 @@ impl PaymentRequirements {
 #[derive(Clone)]
 pub struct PreflightClient {
     http: Client,
+    /// Separate client for SSE endpoints. Long-running verification streams can
+    /// outlast the 60s total timeout used for ordinary JSON calls, so this one
+    /// has no total timeout and instead uses a per-read inactivity timeout: the
+    /// stream only fails if the server goes silent, not if it simply takes a
+    /// while to produce a verdict.
+    stream_http: Client,
     base: String,
     api_key: Arc<RwLock<Option<String>>>,
 }
@@ -177,8 +183,15 @@ impl PreflightClient {
             .user_agent("preflight-app/0.1")
             .build()
             .expect("reqwest client");
+        let stream_http = Client::builder()
+            .connect_timeout(Duration::from_secs(30))
+            .read_timeout(Duration::from_secs(120))
+            .user_agent("preflight-app/0.1")
+            .build()
+            .expect("reqwest streaming client");
         Self {
             http,
+            stream_http,
             base,
             api_key: Arc::new(RwLock::new(api_key)),
         }
@@ -474,7 +487,7 @@ impl PreflightClient {
         let url = format!("{}/checkIt", self.base);
         let key = self.key().await?;
         let resp = self
-            .http
+            .stream_http
             .post(&url)
             .header("X-API-Key", key)
             .header(header::ACCEPT, "text/event-stream")
@@ -499,7 +512,7 @@ impl PreflightClient {
         let url = format!("{}/makeRules", self.base);
         let key = self.key().await?;
         let resp = self
-            .http
+            .stream_http
             .post(&url)
             .header("X-API-Key", key)
             .header(header::ACCEPT, "text/event-stream")
@@ -524,7 +537,7 @@ impl PreflightClient {
         let url = format!("{}/refinePolicy", self.base);
         let key = self.key().await?;
         let resp = self
-            .http
+            .stream_http
             .post(&url)
             .header("X-API-Key", key)
             .header(header::ACCEPT, "text/event-stream")

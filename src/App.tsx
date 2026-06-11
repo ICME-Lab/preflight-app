@@ -7,9 +7,11 @@ import PoliciesList from "./components/PoliciesList";
 import PolicyDetail from "./components/PolicyDetail";
 import CreatePolicyModal from "./components/CreatePolicyModal";
 import ActivityLog from "./components/ActivityLog";
+import Onboarding from "./components/Onboarding";
 import SignupModal from "./components/SignupModal";
 import LoginModal from "./components/LoginModal";
 import HookSettings from "./components/HookSettings";
+import { IconShield } from "./components/icons";
 import { usePolicyNames } from "./hooks/usePolicyNames";
 import { usePolicyHidden } from "./hooks/usePolicyHidden";
 import { usePolicyRulesCache } from "./hooks/usePolicyRulesCache";
@@ -89,6 +91,10 @@ export default function App() {
     () => policies.find((p) => p.id === selectedId) ?? null,
     [policies, selectedId],
   );
+
+  const hookOn = hookInstalled === true && hookEnabled === true;
+  const hasRunCheck = useMemo(() => log.some((e) => e.source === "app"), [log]);
+  const setupComplete = hasKey === true && hookOn && policies.length > 0;
 
   const appendLog = useCallback((entry: LogEntry) => {
     setLog((prev) => [{ ...entry, source: entry.source ?? "app" }, ...prev].slice(0, 500));
@@ -236,6 +242,8 @@ export default function App() {
         me={me}
         hasKey={hasKey}
         loading={loading}
+        hookInstalled={hookInstalled}
+        hookEnabled={hookEnabled}
         onRefresh={refresh}
         onOpenHookSettings={() => setShowHookSettings(true)}
         onLogout={async () => {
@@ -264,20 +272,7 @@ export default function App() {
           <button className="link" onClick={() => setSigningUp(true)}>create a new account</button>.
         </div>
       )}
-      {hasKey && hookInstalled && hookEnabled === true && (
-        <div className="banner hook-on">
-          <span className="dot" /> <b>Claude Code Hook is enabled.</b> Tool calls run through your active policy.{" "}
-          <button className="link" onClick={() => setShowHookSettings(true)}>Open hook settings</button>
-        </div>
-      )}
-      {hasKey && hookInstalled && hookEnabled === false && (
-        <div className="banner hook-off">
-          <span className="dot" /> <b>Claude Code Hook is disabled.</b> Tool calls aren't being checked against any policy.{" "}
-          <button className="link" onClick={() => setShowHookSettings(true)}>Open hook settings</button>
-        </div>
-      )}
-
-      <div className="main">
+      <div className="workspace">
         <aside className="sidebar">
           <PoliciesList
             policies={visiblePolicies}
@@ -286,6 +281,8 @@ export default function App() {
             selectedId={selectedId}
             onSelect={setSelectedId}
             onNew={() => setCreating(true)}
+            onRefresh={refresh}
+            refreshing={loading}
             showHidden={showHidden}
             hiddenCount={hiddenCount}
             onToggleHidden={() => setShowHidden((s) => !s)}
@@ -305,14 +302,32 @@ export default function App() {
               onHide={onHidePolicy}
               onUnhide={unhidePolicy}
             />
-          ) : (
+          ) : hasKey === null ? (
             <div className="empty">
-              {hasKey ? "Select or create a policy on the left." : "Set your API key to begin."}
+              <div className="muted">Loading…</div>
             </div>
+          ) : setupComplete ? (
+            <div className="empty">
+              <IconShield size={40} className="empty-ico" />
+              <div>Select a policy from the sidebar, or create a new one to get started.</div>
+            </div>
+          ) : (
+            <Onboarding
+              hasKey={hasKey}
+              hookInstalled={hookInstalled}
+              hookEnabled={hookEnabled}
+              policyCount={policies.length}
+              hasRunCheck={hasRunCheck}
+              onLogin={() => setLoggingIn(true)}
+              onSignup={() => setSigningUp(true)}
+              onOpenHookSettings={() => setShowHookSettings(true)}
+              onNewPolicy={() => setCreating(true)}
+            />
           )}
-          <ActivityLog entries={log} />
         </section>
       </div>
+
+      <ActivityLog entries={log} />
 
       {creating && (
         <CreatePolicyModal

@@ -16,6 +16,18 @@ interface ProgressLine {
 
 const AUTO_CLOSE_MS = 1200;
 
+/**
+ * Split pasted policy text into individual rules: one per line, with leading
+ * list markers ("1.", "2)", "- ", "•") stripped and blank lines dropped. Lets a
+ * user paste a whole existing numbered policy and have it fan out into boxes.
+ */
+function parsePolicyText(text: string): string[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*(?:\d+[.):\-]|[-*•])\s*/, "").trim())
+    .filter((line) => line.length > 0);
+}
+
 export default function CreatePolicyModal({ onClose, onCreated }: Props) {
   const [rules, setRules] = useState<string[]>([""]);
   const [submitting, setSubmitting] = useState(false);
@@ -56,6 +68,14 @@ export default function CreatePolicyModal({ onClose, onCreated }: Props) {
     .join("\n");
   const hasAnyRule = composedText.length > 0;
 
+  // Unfilled template placeholders, e.g. {your-allowed-host.com}. Compiling costs
+  // ~$3, so block submit until these are replaced rather than compiling literal braces.
+  const placeholders = useMemo(() => {
+    const m = composedText.match(/\{[^}]+\}/g);
+    return m ? [...new Set(m)] : [];
+  }, [composedText]);
+  const hasPlaceholders = placeholders.length > 0;
+
   useEffect(() => {
     return () => {
       unlistenRef.current?.();
@@ -75,13 +95,32 @@ export default function CreatePolicyModal({ onClose, onCreated }: Props) {
   }, [done, onCreated]);
 
   const submit = async () => {
-    if (!hasAnyRule || submitting) return;
+    if (!hasAnyRule || hasPlaceholders || submitting) return;
     setSubmitting(true);
     setProgress([]);
     setError(null);
     setDone(false);
 
     const streamId = newStreamId();
+    // The make-rules stream sends progress, success, AND failure all as `message`
+    // frames (it does not use `done`/`error` event names), so we can't key off the
+    // event type. Accumulate state and resolve once the stream closes: a captured
+    // policy id means success; an error payload with no id means failure.
+    let lastPolicyId: string | null = null;
+    let lastMessage = "";
+    let sawDone = false;
+    let sawError = false;
+
+    const looksLikeError = (s: string, data: unknown): boolean => {
+      if (/^\s*error\b/i.test(s)) return true;
+      if (data && typeof data === "object") {
+        const o = data as Record<string, unknown>;
+        if (typeof o.error === "string" && o.error.length > 0) return true;
+        if (typeof o.status === "string" && /error|fail/i.test(o.status)) return true;
+      }
+      return false;
+    };
+
     const handle = (ev: SseEvent) => {
       const data = ev.data;
       const summary =
@@ -94,19 +133,31 @@ export default function CreatePolicyModal({ onClose, onCreated }: Props) {
             })()
           : String(data);
       setProgress((p) => [...p, { kind: ev.event, text: summary }]);
+
       const k = ev.event.toLowerCase();
-      if (k === "done") {
-        console.log("[makeRules done payload]", data);
-        const pid = extractPolicyId(data);
-        if (pid) cacheRules(pid, data);
-        setDone(true);
-      }
-      if (k === "error") setError(summary);
+      const pid = extractPolicyId(data);
+      if (pid) { lastPolicyId = pid; cacheRules(pid, data); }
+      if (summary && summary !== "[object Object]") lastMessage = summary;
+      if (k === "done") sawDone = true;
+      if (k === "error" || looksLikeError(summary, data)) sawError = true;
     };
 
     try {
       unlistenRef.current = await listenSse("preflight://make-rules", streamId, handle);
       await api.makeRulesSse(streamId, composedText);
+      // Stream closed: resolve the outcome from what we accumulated.
+      console.log("[makeRules] resolved", { lastPolicyId, sawDone, sawError, lastMessage });
+      if ((sawDone || lastPolicyId) && !sawError) {
+        setDone(true);
+      } else if (lastPolicyId && sawError) {
+        setError(`Compiled with an error: ${lastMessage}. The policy may be incomplete.`);
+      } else {
+        setError(
+          sawError && lastMessage && lastMessage.toLowerCase() !== "error"
+            ? `Compilation failed: ${lastMessage}`
+            : "Compilation failed: the service returned an error and produced no policy. Rephrase the rule as a described condition (avoid raw glob patterns like **/…/**) and try again.",
+        );
+      }
     } catch (e) {
       setError(String(e));
     } finally {
@@ -132,6 +183,7 @@ export default function CreatePolicyModal({ onClose, onCreated }: Props) {
             <li>One rule per box. We'll number them when we submit.</li>
             <li>Each rule has <b>exactly one condition</b> and <b>exactly one outcome</b>.</li>
             <li>Use "if ..., then ... is permitted/not permitted" phrasing.</li>
+            <li>Have a policy already? Paste the whole numbered list into a rule box and we'll split it into separate rules.</li>
           </ul>
           <details>
             <summary className="muted small">example</summary>
@@ -190,6 +242,18 @@ export default function CreatePolicyModal({ onClose, onCreated }: Props) {
                 rows={2}
                 value={r}
                 onChange={(e) => updateRule(i, e.target.value)}
+                onPaste={(e) => {
+                  const text = e.clipboardData.getData("text");
+                  if (!text || !/\r?\n/.test(text)) return; // single line: normal paste
+                  const parsed = parsePolicyText(text);
+                  if (parsed.length <= 1) return;
+                  e.preventDefault();
+                  setRules((prev) => {
+                    const next = [...prev];
+                    next.splice(i, 1, ...parsed);
+                    return next;
+                  });
+                }}
                 disabled={submitting || done}
               />
               {rules.length > 1 && !done && (
@@ -216,10 +280,16 @@ export default function CreatePolicyModal({ onClose, onCreated }: Props) {
         </div>
 
         <div className="row">
-          <button className="primary" onClick={submit} disabled={!hasAnyRule || submitting || done}>
+          <button className="primary" onClick={submit} disabled={!hasAnyRule || hasPlaceholders || submitting || done}>
             {done ? "Done" : submitting ? "Compiling..." : "Compile policy"}
           </button>
         </div>
+
+        {hasPlaceholders && !done && (
+          <div className="error inline">
+            Replace the placeholder{placeholders.length > 1 ? "s" : ""} {placeholders.join(", ")} with real values before compiling.
+          </div>
+        )}
 
         {error && <div className="error inline">{error}</div>}
 

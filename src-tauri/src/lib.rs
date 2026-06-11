@@ -118,6 +118,36 @@ async fn check_action(
     Ok(result)
 }
 
+/// Persist an app-initiated check to the shared activity log. The in-app
+/// "Test an action" card now runs over SSE (see `check_action_sse`), which
+/// streams events but does not write to disk; the frontend calls this once it
+/// has a final verdict so app checks still land in `~/.icme/preflight-activity.log`,
+/// matching the old buffered `check_action` behaviour.
+#[tauri::command]
+async fn log_app_check(
+    policy_id: String,
+    action: String,
+    result: String,
+    reason: String,
+    check_id: String,
+    blocked: bool,
+) -> Result<(), PreflightError> {
+    let entry = serde_json::json!({
+        "ts": Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        "source": "app",
+        "tool": Value::Null,
+        "input": action,
+        "plain_english": action,
+        "result": result,
+        "detail": reason,
+        "check_id": check_id,
+        "policy_id": policy_id,
+        "blocked": blocked,
+    });
+    append_activity_entry(&entry);
+    Ok(())
+}
+
 #[tauri::command]
 async fn check_action_sse(
     app: AppHandle,
@@ -503,6 +533,7 @@ pub fn run() {
             submit_scenario_feedback,
             check_relevance,
             check_action,
+            log_app_check,
             check_action_sse,
             make_rules_sse,
             refine_policy_sse,

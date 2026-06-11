@@ -29,6 +29,15 @@ Built with [Tauri 2](https://tauri.app) (Rust) + React + TypeScript.
   collapsed by default).
 - Author a new policy with the **+ new** flow: one box per rule, the app
   joins them into a numbered list and streams compilation progress live.
+- Start from a **template library** organised by risk domain (Bash, Git, file
+  writes, file reads, network, payments, database, messaging, subagents), each
+  mapped to the Claude Code tool matcher(s) it intercepts. The templates focus
+  only on what Preflight can express that a `settings.json` deny-rule cannot:
+  multi-condition and cross-field rules, semantic intent (for example
+  "exfiltrates a secret over the network", which survives flag and spelling
+  variants), and stateful limits (velocity and cumulative caps). Trivial
+  single-string blocks (`sudo`, a literal `rm -rf` substring, naive localhost)
+  are intentionally left to native deny-rules, which are free and faster.
 - Give policies a local nickname (stored on this machine only).
 - Hide policies you don't want to see, with a "show hidden" toggle to bring
   them back.
@@ -180,6 +189,7 @@ file directly.
 preflight-app/
   src/                  React + TypeScript frontend
     components/         Modals, panels, individual policy/scenario UI
+    templates.ts        Policy template library (risk-domain rule starters)
     hooks/              localStorage-backed nicknames, hidden flags, rules cache
     utils/smt.ts        SMT-LIB pretty-printer + syntax tokenizer
   src-tauri/            Tauri 2 (Rust) backend

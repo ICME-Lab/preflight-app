@@ -17,6 +17,14 @@ export const api = {
     invoke<CheckResult>("check_action", { policyId, action }),
   checkSse: (streamId: string, policyId: string, action: string) =>
     invoke<void>("check_action_sse", { streamId, policyId, action }),
+  logAppCheck: (
+    policyId: string,
+    action: string,
+    result: string,
+    reason: string,
+    checkId: string,
+    blocked: boolean,
+  ) => invoke<void>("log_app_check", { policyId, action, result, reason, checkId, blocked }),
   makeRulesSse: (streamId: string, policyText: string) =>
     invoke<void>("make_rules_sse", { streamId, policyText }),
   refinePolicySse: (streamId: string, policyId: string) =>
